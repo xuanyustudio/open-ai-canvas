@@ -11,6 +11,9 @@ const USER_VISIBLE_TASK_ID_PATTERN = /\btask[_-][a-z0-9][a-z0-9_-]{2,}\b/gi;
 
 const DEFAULT_GENERATION_ERROR_MESSAGE = "生成失败，请稍后重试。";
 const NETWORK_ERROR_MESSAGE = "网络异常。";
+const ABORT_ERROR_MESSAGE = "操作已中断，请重试。";
+const CREATION_SYNC_ERROR_MESSAGE = "作品已生成，但暂时无法载入，请稍后再试。重新获取不会重新生成，也不会重复扣费。";
+const CREATION_SYNC_INTERRUPTED_MESSAGE = "作品已生成，但同步被中断。请重新获取结果，不会重新生成，也不会重复扣费。";
 const MODEL_CAPABILITY_ERROR_MESSAGE = "所选模型不支持当前生成方式或输入，请切换模型或调整输入后重试。";
 const MODEL_PARAMETER_ERROR_MESSAGE = "当前模型不支持这组参数或参考素材，请调整输入或切换模型后重试。";
 const MODEL_SERVICE_ERROR_MESSAGE = "模型服务处理失败，请稍后重试或换用其他模型。";
@@ -98,6 +101,7 @@ export function generationErrorMessage(error: unknown) {
         if (hasHttpStatus(raw, 500, 502, 503, 504)) return REASON_MESSAGES.unavailable;
         if (containsInfrastructureDetails(raw)) return NETWORK_ERROR_MESSAGE;
     }
+    if (isAbortError(error) || isAbortMessage(displayMessage) || isAbortMessage(raw)) return ABORT_ERROR_MESSAGE;
     if (isModelCapabilityFailure(displayMessage)) return MODEL_CAPABILITY_ERROR_MESSAGE;
     if (isModelParameterFailure(displayMessage)) return MODEL_PARAMETER_ERROR_MESSAGE;
     if (keepsProviderDetail(displayMessage)) return displayMessage;
@@ -165,6 +169,31 @@ function rawGenerationError(error: unknown) {
     if (error instanceof Error) return error.message.trim();
     if (typeof error === "string") return error.trim();
     return providerPayloadMessage(error);
+}
+
+/** 中断、取消、标签页切走等，不是模型或上游生成失败。 */
+export function isAbortError(error: unknown) {
+    if (!error) return false;
+    if (typeof error === "object" && "name" in error && (error as { name?: unknown }).name === "AbortError") return true;
+    return isAbortMessage(rawGenerationError(error));
+}
+
+function isAbortMessage(value: string) {
+    const text = value.trim();
+    if (!text) return false;
+    return /^(?:the operation was aborted|aborted)(?:[.\s].*)?$/i.test(text) || /请求已取消|操作已取消|操作已中断/.test(text);
+}
+
+/** 页面没把已成功任务挂回时间线时的说明，绝不改写成模型/上游失败。 */
+export function creationSyncErrorMessage(error?: unknown) {
+    if (isAbortError(error) || (typeof error === "string" && isAbortMessage(error))) return CREATION_SYNC_INTERRUPTED_MESSAGE;
+    return CREATION_SYNC_ERROR_MESSAGE;
+}
+
+/** 给历史记录和排障保留的原始原因，隐藏上游地址。 */
+export function persistedSyncError(error: unknown) {
+    const raw = rawGenerationError(error).trim();
+    return raw ? redactUpstreamAddress(raw).replace(USER_VISIBLE_TASK_ID_PATTERN, "[任务标识已隐藏]").trim() : "";
 }
 
 function structuredErrorReason(error: unknown): string | undefined {

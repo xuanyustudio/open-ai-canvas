@@ -3,8 +3,8 @@ export { isGenerationTaskCancelled, runBackendGenerationTask, runBackendGenerati
 export { isGenerationTaskTerminalError, queryGenerationTask, recoverGenerationTaskMedia, subscribeGenerationTasks } from "@/services/api/task-center";
 export { uploadMediaFile } from "@/services/file-storage";
 export { uploadImage } from "@/services/image-storage";
-export { consumeGenerationTaskMessage, generationTaskMaterializedStorageKeys, generationTaskMaterializedUrls, materializeGenerationTaskAssets, projectGenerationTaskResult } from "@/services/project-asset-sync";
+export { consumeGenerationTaskMessage, generationTaskKnownResultRefs, generationTaskMaterializedStorageKeys, generationTaskMaterializedUrls, materializeGenerationTaskAssets, projectGenerationTaskResult } from "@/services/project-asset-sync";
 export { applyGenerationConsumerEffect } from "@/services/generation-consumer-dedupe";
-export { beginGenerationConsumer, runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
+export { beginGenerationConsumer, runGenerationConsumer, waitForGenerationConsumersResumed } from "@/services/generation-consumer-lifecycle";
 export { recoverCreationTextTask } from "@/services/creation-text-task-recovery";
 export { skillRuntime } from "@/services/skill-runtime";

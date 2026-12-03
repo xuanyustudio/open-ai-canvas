@@ -54,6 +54,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         untitled: "New creation",
         materializeFailed: "Couldn't save the generated result as an asset",
         resultUnreadable: "The task finished, but the result can't be read right now",
+        resultSyncInterrupted: "The result was generated, but sync was interrupted. Fetch the result again — this won't regenerate or charge you twice.",
         noResult: "The task ended without returning a result",
     },
     status: {
@@ -62,6 +63,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         imagesPartiallyGenerated: "{{done}} images generated, {{failed}} failed",
         stopped: "Stopped",
         failed: "Generation failed",
+        resultPendingSync: "Result pending sync",
     },
     inspiration: {
         useIdea: "Use this idea",

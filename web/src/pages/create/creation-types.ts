@@ -44,6 +44,8 @@ export type CreationMessage = {
     syncInterrupted?: boolean;
     /** sync：作品可能已生成，只是页面没拿到结果，应重新获取；task：后端确认任务失败。旧记录没有该字段。 */
     errorKind?: "sync" | "task";
+    /** 同步/挂载失败的原始原因（已脱敏），供重新获取和排障使用，不当成模型失败文案。 */
+    syncError?: string;
     /** 后端确认失败，但作品已生成、可以重新保存（不重新生成、不重复扣费）。 */
     mediaRecoverable?: boolean;
     generationEffectKeys?: string[];

@@ -54,6 +54,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         untitled: "Neue Kreation",
         materializeFailed: "Das Ergebnis konnte nicht als Asset gespeichert werden",
         resultUnreadable: "Die Aufgabe ist abgeschlossen, aber das Ergebnis kann gerade nicht gelesen werden",
+        resultSyncInterrupted: "Das Ergebnis wurde erzeugt, aber die Synchronisierung wurde unterbrochen. Erneutes Abrufen erzeugt nicht neu und berechnet nichts doppelt.",
         noResult: "Die Aufgabe wurde ohne Ergebnis beendet",
     },
     status: {
@@ -62,6 +63,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         imagesPartiallyGenerated: "{{done}} Bilder generiert, {{failed}} fehlgeschlagen",
         stopped: "Gestoppt",
         failed: "Generierung fehlgeschlagen",
+        resultPendingSync: "Ergebnis wartet auf Synchronisierung",
     },
     inspiration: {
         useIdea: "Diese Idee verwenden",

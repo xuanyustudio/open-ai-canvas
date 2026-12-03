@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CONTENT_MODERATION_MESSAGE, generationErrorMessage, generationFailureMetadata } from "../src/lib/generation-error";
+import { CONTENT_MODERATION_MESSAGE, creationSyncErrorMessage, generationErrorMessage, generationFailureMetadata, isAbortError, persistedSyncError } from "../src/lib/generation-error";
 import { STORAGE_LIMIT_REASONS } from "../src/lib/workspace-storage";
 
 test("Agent history quota explains recovery without offering file storage", () => {
@@ -33,5 +33,22 @@ describe("safe upstream error details", () => {
     });
     test("upstream marker does not bypass URL hiding", () => {
         expect(generationErrorMessage("模型服务请求失败；上游：https://private.test")).toBe("模型服务请求失败");
+    });
+});
+
+describe("sync/attach failures are not model failures", () => {
+    test("DOMException abort is not rewritten into the model-service message", () => {
+        const error = new DOMException("The operation was aborted", "AbortError");
+        expect(isAbortError(error)).toBe(true);
+        expect(generationErrorMessage(error)).toBe("操作已中断，请重试。");
+        expect(generationErrorMessage(error)).not.toContain("模型服务");
+        expect(creationSyncErrorMessage(error)).toContain("同步被中断");
+        expect(creationSyncErrorMessage(error)).not.toContain("模型服务");
+        expect(persistedSyncError(error)).toBe("The operation was aborted");
+    });
+
+    test("plain abort text from history is also not a model failure", () => {
+        expect(generationErrorMessage("The operation was aborted")).not.toContain("模型服务");
+        expect(creationSyncErrorMessage("The operation was aborted")).toContain("重新获取");
     });
 });

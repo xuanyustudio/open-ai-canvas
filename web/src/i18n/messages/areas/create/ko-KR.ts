@@ -53,6 +53,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         untitled: "새 창작",
         materializeFailed: "생성 결과를 소재로 저장하지 못했습니다",
         resultUnreadable: "작업은 완료되었지만 생성 결과를 지금 읽을 수 없습니다",
+        resultSyncInterrupted: "작품은 생성되었지만 동기화가 중단되었습니다. 결과를 다시 가져와도 재생성되거나 추가 차감되지 않습니다.",
         noResult: "작업이 끝났지만 결과가 반환되지 않았습니다",
     },
     status: {
@@ -61,6 +62,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         imagesPartiallyGenerated: "이미지 {{done}}장 생성, {{failed}}장 실패",
         stopped: "중지됨",
         failed: "생성 실패",
+        resultPendingSync: "결과 동기화 대기",
     },
     inspiration: {
         useIdea: "이 아이디어 사용",

@@ -10,7 +10,7 @@ import { MessageReasoning } from "@/components/ai/message-reasoning";
 import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
 import { WorkingDots } from "@/components/ai/working-indicator";
 import { UserAvatar } from "@/components/layout/user-avatar";
-import { generationErrorMessage } from "@/lib/generation-error";
+import { generationErrorMessage, isAbortError } from "@/lib/generation-error";
 import { isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
 import { generationPhaseHint, generationPhaseLabel, generationPhaseStep, generationTaskPhase, generationTaskSavingState, generationTaskShowsProgress, type GenerationPhase } from "@/lib/generation-task-display";
 import { useTaskElapsed } from "@/hooks/use-task-elapsed";
@@ -576,7 +576,10 @@ function creationPendingSpecs(item: CreationMessage) {
  * 上游网关超时等费用不确定的失败 → 先核对再决定；后端确认失败 → 重新生成。
  */
 function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRecoverMedia: () => void; onRetry: () => void }) {
-    const reason = generationErrorMessage(item.error || "生成失败");
+    const syncFailure = creationMessageNeedsResultSync(item);
+    // 同步失败不要再走 generationErrorMessage，避免把中断等技术异常改写成“模型服务处理失败”。
+    const reason = syncFailure ? undefined : generationErrorMessage(item.error || "生成失败");
+    const syncDetail = syncFailure && item.syncError && !isAbortError(item.syncError) ? item.syncError : undefined;
     if (item.status === "cancelled") {
         return (
             <CreationMediaNotice
@@ -592,14 +595,14 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
             />
         );
     }
-    if (creationMessageNeedsResultSync(item)) {
+    if (syncFailure) {
         return (
             <CreationMediaNotice
                 tone="warning"
                 icon={CloudOff}
                 title="结果暂未同步"
-                description="作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"
-                detail={reason ? `原因：${reason}` : undefined}
+                description={item.error || "作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"}
+                detail={syncDetail ? `原因：${syncDetail}` : undefined}
                 actions={
                     <>
                         <CreationNoticeButton primary icon={RefreshCw} busy={refreshing} busyLabel="正在获取" onClick={onRefresh}>
