@@ -53,6 +53,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         untitled: "新しい作成",
         materializeFailed: "生成結果を素材として保存できませんでした",
         resultUnreadable: "タスクは完了しましたが、生成結果を読み込めません",
+        resultSyncInterrupted: "作品は生成済みですが、同期が中断されました。結果の再取得は再生成も再課金もしません。",
         noResult: "タスクは終了しましたが、結果が返されませんでした",
     },
     status: {
@@ -61,6 +62,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         imagesPartiallyGenerated: "{{done}} 枚の画像を生成、{{failed}} 枚が失敗",
         stopped: "停止しました",
         failed: "生成に失敗しました",
+        resultPendingSync: "結果の同期待ち",
     },
     inspiration: {
         useIdea: "このアイデアを使う",

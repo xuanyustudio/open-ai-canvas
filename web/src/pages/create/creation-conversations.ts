@@ -1,6 +1,6 @@
 import { translate } from "@/i18n";
 import { createClientId } from "@/lib/client-id";
-import { generationErrorMessage } from "@/lib/generation-error";
+import { creationSyncErrorMessage, generationErrorMessage, isAbortError, persistedSyncError } from "@/lib/generation-error";
 import type { BackendGenerationResult } from "@/services/api/generation-task";
 import type { GenerationTask } from "@/services/api/task-center";
 import { creationAttachmentKind, type CreationAttachment } from "./creation-assets";
@@ -36,14 +36,30 @@ export function creationShotRail(messages: CreationMessage[]): CreationShotRailE
 }
 
 export function creationVideoShotOrdinal(shots: CreationShotRailEntry[], item: CreationMessage): number {
-    const own = shots.find((entry) => item.role === "user" ? entry.user.id === item.id : entry.result?.id === item.id);
+    const own = shots.find((entry) => (item.role === "user" ? entry.user.id === item.id : entry.result?.id === item.id));
     return own?.ordinal || 0;
 }
 
-export function completedCreationGenerationTask(runtime: CreationRuntime, input: { taskId: string; task?: GenerationTask; mode: "image" | "video"; prompt: string; result: BackendGenerationResult; conversationId: string; messageId: string; batchIndex?: number; batchCount?: number }): GenerationTask {
+export function completedCreationGenerationTask(
+    runtime: CreationRuntime,
+    input: { taskId: string; task?: GenerationTask; mode: "image" | "video"; prompt: string; result: BackendGenerationResult; conversationId: string; messageId: string; batchIndex?: number; batchCount?: number },
+): GenerationTask {
     const now = new Date().toISOString();
     const task = input.task ?? { id: input.taskId, type: input.mode, status: "succeeded" as const, prompt: input.prompt, attempts: 1, createdAt: now, updatedAt: now };
-    return runtime.projectGenerationTaskResult({ ...task, status: "succeeded", prompt: input.prompt, clientContext: { conversationId: input.conversationId, messageId: input.messageId, ...(typeof input.batchIndex === "number" ? { batchIndex: input.batchIndex } : {}), ...(typeof input.batchCount === "number" ? { batchCount: input.batchCount } : {}) } }, input.result);
+    return runtime.projectGenerationTaskResult(
+        {
+            ...task,
+            status: "succeeded",
+            prompt: input.prompt,
+            clientContext: {
+                conversationId: input.conversationId,
+                messageId: input.messageId,
+                ...(typeof input.batchIndex === "number" ? { batchIndex: input.batchIndex } : {}),
+                ...(typeof input.batchCount === "number" ? { batchCount: input.batchCount } : {}),
+            },
+        },
+        input.result,
+    );
 }
 
 export function isVideoAttachment(attachment: CreationAttachment): attachment is CreationAttachment & { url: string } {
@@ -53,7 +69,6 @@ export function isVideoAttachment(attachment: CreationAttachment): attachment is
 export function isImageAttachment(attachment: CreationAttachment): attachment is CreationAttachment & { dataUrl: string; width?: number; height?: number } {
     return creationAttachmentKind(attachment) === "image";
 }
-
 
 export function attachCreationTaskContexts(tasks: GenerationTask[], conversations: CreationConversation[]) {
     const contexts = new Map<string, { prompt: string; clientContext: NonNullable<GenerationTask["clientContext"]> }>();
@@ -70,19 +85,36 @@ export function attachCreationTaskContexts(tasks: GenerationTask[], conversation
     });
 }
 
+function withKnownCreationResults(task: GenerationTask, runtime: CreationRuntime, extra: Partial<PersistedCreationTask> = {}): PersistedCreationTask {
+    const known = runtime.generationTaskKnownResultRefs(task);
+    return {
+        ...task,
+        ...extra,
+        ...(known.resultUrls.length ? { creationResultUrls: known.resultUrls } : {}),
+        ...(known.resultStorageKeys.length ? { creationResultStorageKeys: known.resultStorageKeys } : {}),
+    };
+}
+
 export async function materializeCreationTaskResults(runtime: CreationRuntime, tasks: GenerationTask[], signal?: AbortSignal): Promise<PersistedCreationTask[]> {
-    return Promise.all(tasks.map(async (task): Promise<PersistedCreationTask> => {
-        // 文本正文保存在 resultJson，不进入媒体资源化链路。
-        if (task.status !== "succeeded" || !task.clientContext || task.type === "canvas_text") return task;
-        try {
-            const materialized = await runtime.runGenerationConsumer(signal, (managedSignal: AbortSignal) => runtime.materializeGenerationTaskAssets(task, managedSignal));
-            const creationResultUrls = runtime.generationTaskMaterializedUrls(materialized);
-            const creationResultStorageKeys = runtime.generationTaskMaterializedStorageKeys(materialized);
-            return creationResultUrls.length || creationResultStorageKeys.length ? { ...materialized, ...(creationResultUrls.length ? { creationResultUrls } : {}), ...(creationResultStorageKeys.length ? { creationResultStorageKeys } : {}) } : materialized;
-        } catch (error) {
-            return { ...task, creationError: error instanceof Error ? error.message : translate("create.conversation.materializeFailed") };
-        }
-    }));
+    if (runtime.waitForGenerationConsumersResumed) {
+        await runtime.waitForGenerationConsumersResumed(signal);
+    }
+    return Promise.all(
+        tasks.map(async (task): Promise<PersistedCreationTask> => {
+            // 文本正文保存在 resultJson，不进入媒体资源化链路。
+            if (task.status !== "succeeded" || !task.clientContext || task.type === "canvas_text") return task;
+            try {
+                const materialized = await runtime.runGenerationConsumer(signal, (managedSignal: AbortSignal) => runtime.materializeGenerationTaskAssets(task, managedSignal));
+                return withKnownCreationResults(materialized, runtime);
+            } catch (error) {
+                // 调用方已取消（切页、卸载）：不要把中断写成同步失败，否则恢复监听会把成功任务定论成错误。
+                if (isAbortError(error) && signal?.aborted) throw error;
+                const creationError = error instanceof Error ? error.message : translate("create.conversation.materializeFailed");
+                // 物化/挂载失败时仍把后端已保存的 storageKey 带回去，重新获取才能直接挂上成片。
+                return withKnownCreationResults(task, runtime, { creationError });
+            }
+        }),
+    );
 }
 
 /** 失败但后端没有确认任务失败（含旧版本未分类的失败）：作品可能已生成，应提供“重新获取结果”。 */
@@ -96,7 +128,7 @@ function creationMediaMessageAwaitsTask(message: CreationMessage, revive: boolea
     return revive || message.status === "pending" || creationMessageNeedsResultSync(message);
 }
 
-const clearedCreationSyncState = { syncInterrupted: undefined, errorKind: undefined, mediaRecoverable: undefined } satisfies Partial<CreationMessage>;
+const clearedCreationSyncState = { syncInterrupted: undefined, errorKind: undefined, mediaRecoverable: undefined, syncError: undefined } satisfies Partial<CreationMessage>;
 
 /** 任务仍在进行：消息回到生成中，并刷新阶段与真实进度；没有变化时返回原对象，避免无谓重渲染与持久化。 */
 function creationMessageWithObservedTask(message: CreationMessage, task: GenerationTask): CreationMessage {
@@ -144,7 +176,7 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
                     changed = true;
                     return { ...message, syncInterrupted: undefined };
                 }
-                completedAt = matches.reduce((latest, task) => conversationTimestamp(task.updatedAt) > conversationTimestamp(latest) ? task.updatedAt : latest, completedAt);
+                completedAt = matches.reduce((latest, task) => (conversationTimestamp(task.updatedAt) > conversationTimestamp(latest) ? task.updatedAt : latest), completedAt);
                 conversationChanged = true;
                 changed = true;
                 return { ...message, ...recovery, syncInterrupted: undefined };
@@ -163,15 +195,35 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
             const succeeded = matches.filter((task) => task.status === "succeeded");
             const resultUrls = Array.from(new Set(succeeded.flatMap(creationTaskResultUrls)));
             const resultStorageKeys = Array.from(new Set(succeeded.flatMap(creationTaskResultStorageKeys)));
-            const failedCount = matches.filter((task) => task.status !== "succeeded" || Boolean(task.creationError)).length;
+            const failedCount = matches.filter((task) => {
+                if (task.status !== "succeeded") return true;
+                // 已有可挂载定位符时，物化失败不算生成失败。
+                if (creationTaskResultUrls(task).length || creationTaskResultStorageKeys(task).length) return false;
+                return Boolean(task.creationError);
+            }).length;
             const nextTaskIds = Array.from(new Set([...(message.taskIds || []), ...matches.map((task) => task.id)]));
-            completedAt = matches.reduce((latest, task) => conversationTimestamp(task.updatedAt) > conversationTimestamp(latest) ? task.updatedAt : latest, completedAt);
+            completedAt = matches.reduce((latest, task) => (conversationTimestamp(task.updatedAt) > conversationTimestamp(latest) ? task.updatedAt : latest), completedAt);
             conversationChanged = true;
             changed = true;
 
             if (resultUrls.length || resultStorageKeys.length) {
-                const content = message.mode === "video" ? translate("create.status.videoGenerated") : failedCount ? translate("create.status.imagesPartiallyGenerated", { done: resultStorageKeys.length || resultUrls.length, failed: failedCount }) : translate("create.status.imageGenerated");
-                return { ...message, ...clearedCreationSyncState, status: "done" as const, content, ...(resultUrls.length ? { resultUrls } : {}), ...(resultStorageKeys.length ? { resultStorageKeys } : {}), error: undefined, generationStatus: "succeeded" as const, taskIds: nextTaskIds };
+                const content =
+                    message.mode === "video"
+                        ? translate("create.status.videoGenerated")
+                        : failedCount
+                          ? translate("create.status.imagesPartiallyGenerated", { done: resultStorageKeys.length || resultUrls.length, failed: failedCount })
+                          : translate("create.status.imageGenerated");
+                return {
+                    ...message,
+                    ...clearedCreationSyncState,
+                    status: "done" as const,
+                    content,
+                    ...(resultUrls.length ? { resultUrls } : {}),
+                    ...(resultStorageKeys.length ? { resultStorageKeys } : {}),
+                    error: undefined,
+                    generationStatus: "succeeded" as const,
+                    taskIds: nextTaskIds,
+                };
             }
             if (matches.every((task) => task.status === "cancelled")) {
                 return { ...message, ...clearedCreationSyncState, status: "cancelled" as const, content: translate("create.status.stopped"), error: undefined, generationStatus: "cancelled" as const, taskIds: nextTaskIds };
@@ -180,7 +232,18 @@ export function reconcileCreationTaskMessages(runtime: CreationRuntime, conversa
             const unavailable = succeeded.find((task) => task.creationError) || succeeded[0];
             const failed = matches.find((task) => task.status === "failed");
             if (unavailable) {
-                return { ...message, ...clearedCreationSyncState, status: "error" as const, content: translate("create.status.failed"), errorKind: "sync" as const, error: generationErrorMessage(unavailable.creationError || translate("create.conversation.resultUnreadable")), generationStatus: "succeeded" as const, taskIds: nextTaskIds };
+                const rawSyncError = persistedSyncError(unavailable.creationError || translate("create.conversation.resultUnreadable"));
+                return {
+                    ...message,
+                    ...clearedCreationSyncState,
+                    status: "error" as const,
+                    content: translate("create.status.resultPendingSync"),
+                    errorKind: "sync" as const,
+                    error: creationSyncErrorMessage(unavailable.creationError || translate("create.conversation.resultUnreadable")),
+                    ...(rawSyncError ? { syncError: rawSyncError } : {}),
+                    generationStatus: "succeeded" as const,
+                    taskIds: nextTaskIds,
+                };
             }
             return {
                 ...message,

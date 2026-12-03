@@ -51,6 +51,7 @@ export const zhCN = {
         untitled: "新创作",
         materializeFailed: "生成结果资源化失败",
         resultUnreadable: "任务已完成，但生成结果暂时无法读取",
+        resultSyncInterrupted: "作品已生成，但同步被中断。请重新获取结果，不会重新生成，也不会重复扣费。",
         noResult: "任务已结束，但没有返回结果",
     },
     status: {
@@ -59,6 +60,7 @@ export const zhCN = {
         imagesPartiallyGenerated: "{{done}} 张图片已生成，{{failed}} 张失败",
         stopped: "已停止",
         failed: "生成失败",
+        resultPendingSync: "结果待同步",
     },
     inspiration: {
         useIdea: "使用这个创意",

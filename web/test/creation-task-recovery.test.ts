@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { creationMessageNeedsResultSync, reattachMissingCreationTaskMessages, reconcileCreationTaskMessages, type PersistedCreationTask } from "@/pages/create/creation-conversations";
+import { creationMessageNeedsResultSync, materializeCreationTaskResults, reattachMissingCreationTaskMessages, reconcileCreationTaskMessages, type PersistedCreationTask } from "@/pages/create/creation-conversations";
 import type { CreationConversation, CreationMessage } from "@/pages/create/creation-types";
 import { pendingCreationTaskIds } from "@/services/creation-conversation-store";
 import { recoverCreationTextTask } from "@/services/creation-text-task-recovery";
@@ -41,9 +41,12 @@ describe("首页创作：页面没跟上 ≠ 生成失败", () => {
 
     test("任务成功但结果暂时读不出来：保持“结果待同步”，不引导重新生成", () => {
         const next = messageOf(reconcileCreationTaskMessages(runtime, conversations(assistant({ status: "pending", syncInterrupted: true })), [task({ status: "succeeded", creationError: "Failed to fetch" })]));
-        expect(next).toMatchObject({ status: "error", errorKind: "sync", error: "网络异常。" });
+        expect(next).toMatchObject({ status: "error", errorKind: "sync", content: "结果待同步", syncError: "Failed to fetch" });
+        expect(next.error).toContain("作品已生成");
+        expect(next.error).not.toContain("模型服务");
         expect(next.syncInterrupted).toBeUndefined();
         expect(creationMessageNeedsResultSync(next)).toBe(true);
+        expect(next.taskIds).toEqual(["task-1"]);
     });
 
     test("后端确认失败：标记为任务失败；作品已生成可重新保存时保留入口", () => {
@@ -118,10 +121,7 @@ describe("首页创作：从服务端任务补回丢失的镜头", () => {
             clientContext: { conversationId, messageId: "assistant-minimax" },
             creationResultStorageKeys: ["resource:video-minimax"],
         });
-        const attached = reattachMissingCreationTaskMessages(existing, [
-            task({ clientContext: { conversationId, messageId: "assistant-1" } }),
-            missing,
-        ]);
+        const attached = reattachMissingCreationTaskMessages(existing, [task({ clientContext: { conversationId, messageId: "assistant-1" } }), missing]);
         expect(attached[0].messages.map((message) => message.id)).toEqual(["user-1", "assistant-1", "assistant-minimax:user", "assistant-minimax"]);
         const next = reconcileCreationTaskMessages(runtime, attached, [missing]);
         const shot = next[0].messages[3];
@@ -181,12 +181,7 @@ describe("首页创作：从服务端任务补回丢失的镜头", () => {
         const attached = reattachMissingCreationTaskMessages([], [done, running]);
         expect(attached).toHaveLength(1);
         expect(attached[0].id).toBe("lost-conversation");
-        expect(attached[0].messages.map((message) => message.id)).toEqual([
-            "assistant-seedance:user",
-            "assistant-seedance",
-            "assistant-minimax:user",
-            "assistant-minimax",
-        ]);
+        expect(attached[0].messages.map((message) => message.id)).toEqual(["assistant-seedance:user", "assistant-seedance", "assistant-minimax:user", "assistant-minimax"]);
     });
 
     test("被后续重试取代的失败尝试不会再单独补成镜头", () => {
@@ -228,5 +223,67 @@ describe("首页创作：从服务端任务补回丢失的镜头", () => {
         });
         const attached = reattachMissingCreationTaskMessages(source, [missing]);
         expect(attached[0].messages[2].content).toBe(longPrompt);
+    });
+});
+
+describe("首页创作：已成功任务的结果挂回", () => {
+    const materializeRuntime = (materialize: (task: PersistedCreationTask, signal?: AbortSignal) => Promise<PersistedCreationTask>) =>
+        ({
+            recoverCreationTextTask,
+            runGenerationConsumer: async (signal: AbortSignal | undefined, operation: (signal: AbortSignal) => Promise<PersistedCreationTask>) => operation(signal ?? new AbortController().signal),
+            materializeGenerationTaskAssets: materialize,
+            generationTaskKnownResultRefs: (value: PersistedCreationTask) => {
+                const keys = [...(value.creationResultStorageKeys || []), ...(value.outputs || []).flatMap((output) => (output.providerArtifactRef ? [output.providerArtifactRef] : []))];
+                const resultJson = value.resultJson ? (JSON.parse(value.resultJson) as { video?: { storageKey?: string }; images?: Array<{ storageKey?: string }> }) : undefined;
+                if (resultJson?.video?.storageKey) keys.push(resultJson.video.storageKey);
+                for (const image of resultJson?.images || []) if (image.storageKey) keys.push(image.storageKey);
+                return { resultUrls: [...(value.creationResultUrls || [])], resultStorageKeys: Array.from(new Set(keys)) };
+            },
+            generationTaskMaterializedUrls: () => [],
+            generationTaskMaterializedStorageKeys: () => [],
+        }) as unknown as Parameters<typeof materializeCreationTaskResults>[0];
+
+    test("中断文案不会被写成模型服务失败，并保留任务 ID 与原始原因", () => {
+        const next = messageOf(reconcileCreationTaskMessages(runtime, conversations(assistant({ status: "pending" })), [task({ status: "succeeded", creationError: "The operation was aborted" })]));
+        expect(next).toMatchObject({ status: "error", errorKind: "sync", content: "结果待同步", syncError: "The operation was aborted", taskIds: ["task-1"], generationStatus: "succeeded" });
+        expect(next.error).toContain("同步被中断");
+        expect(next.error).not.toContain("模型服务");
+        expect(creationMessageNeedsResultSync(next)).toBe(true);
+    });
+
+    test("物化失败但任务已带 storageKey 时，直接把成片挂回时间线", async () => {
+        const succeeded = task({
+            status: "succeeded",
+            clientContext: { conversationId: "conversation-1", messageId: "assistant-1" },
+            resultJson: JSON.stringify({ mode: "video", video: { dataUrl: "", storageKey: "resource:saved-mp4" } }),
+        });
+        const persisted = await materializeCreationTaskResults(
+            materializeRuntime(async () => {
+                throw new Error("Failed to fetch");
+            }),
+            [succeeded],
+        );
+        expect(persisted[0].creationResultStorageKeys).toEqual(["resource:saved-mp4"]);
+        expect(persisted[0].creationError).toBe("Failed to fetch");
+        const next = messageOf(reconcileCreationTaskMessages(runtime, conversations(assistant({ status: "error", errorKind: "sync", error: "模型服务处理失败" })), persisted));
+        expect(next).toMatchObject({ status: "done", content: "视频已生成", resultStorageKeys: ["resource:saved-mp4"] });
+        expect(next.error).toBeUndefined();
+        expect(next.errorKind).toBeUndefined();
+    });
+
+    test("调用方已取消时，中断错误向上抛出，不写成同步失败", async () => {
+        const controller = new AbortController();
+        controller.abort();
+        const succeeded = task({ status: "succeeded", clientContext: { conversationId: "conversation-1", messageId: "assistant-1" } });
+        await expect(
+            materializeCreationTaskResults(
+                materializeRuntime(async (_task, signal) => {
+                    if (signal?.aborted) throw new DOMException("The operation was aborted", "AbortError");
+                    return _task;
+                }),
+                [succeeded],
+                controller.signal,
+            ),
+        ).rejects.toMatchObject({ name: "AbortError" });
     });
 });

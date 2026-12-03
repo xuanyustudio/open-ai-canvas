@@ -814,6 +814,28 @@ export async function consumeGenerationTaskMessage(
     return materialized;
 }
 
+/** 不依赖本机素材库：从任务已保存的 storageKey / 物化结果里取出可挂回时间线的定位符。 */
+export function generationTaskKnownResultRefs(task: GenerationTask): { resultUrls: string[]; resultStorageKeys: string[] } {
+    const projected = projectGenerationTaskResult(task);
+    const resultStorageKeys = Array.from(
+        new Set(
+            [
+                ...((task as { creationResultStorageKeys?: string[] }).creationResultStorageKeys || []),
+                ...generationTaskMaterializedStorageKeys(projected),
+                ...(projected.outputs || []).flatMap((output) => (output.providerArtifactRef ? [output.providerArtifactRef] : [])),
+            ].filter((value) => Boolean(value && value.trim())),
+        ),
+    );
+    const resultUrls = Array.from(
+        new Set(
+            [...((task as { creationResultUrls?: string[] }).creationResultUrls || []), ...generationTaskMaterializedUrls(projected), ...(resultStorageKeys.length ? [] : projected.previewUrl ? [projected.previewUrl] : [])].filter((value) =>
+                Boolean(value && value.trim()),
+            ),
+        ),
+    );
+    return { resultUrls, resultStorageKeys };
+}
+
 export function generationTaskMaterializedUrls(task: GenerationTask): string[] {
     const assets = useAssetStore.getState().assets;
     return (task.outputs || []).flatMap((output) => {

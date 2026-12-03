@@ -591,6 +591,7 @@ export default function CreatePage() {
                                         errorKind: undefined,
                                         syncInterrupted: undefined,
                                         mediaRecoverable: undefined,
+                                        syncError: undefined,
                                         generationStatus: "succeeded" as const,
                                         ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(current.resultUrls || []), ...resultUrls])) } : {}),
                                         ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(current.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
@@ -1255,15 +1256,16 @@ export default function CreatePage() {
                             },
                             { signal: requestLifecycle.signal },
                         );
-                        const urls = runtime.generationTaskMaterializedUrls(materialized);
-                        if (!urls.length) throw new Error(t("create.page.imageResultUnavailable"));
-                        return urls;
+                        const refs = runtime.generationTaskKnownResultRefs(materialized);
+                        if (!refs.resultUrls.length && !refs.resultStorageKeys.length) throw new Error(t("create.page.imageResultUnavailable"));
+                        return refs.resultUrls;
                     }),
                 );
                 const resultUrls = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []));
                 const resourceFailures = storedImages.filter((entry): entry is PromiseRejectedResult => entry.status === "rejected");
                 const failedCount = taskFailures.length + resourceFailures.length;
-                if (!resultUrls.length) {
+                const attachedCount = storedImages.filter((entry) => entry.status === "fulfilled").length;
+                if (!resultUrls.length && !attachedCount) {
                     // 只要有一张图是“页面没跟上”而不是后端确认失败，就交给恢复监听继续跟进，而不是整条判失败。
                     const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
                     const reason = reasons.find((candidate) => !runtime.isGenerationTaskTerminalError(candidate)) ?? reasons[0];
@@ -1307,7 +1309,8 @@ export default function CreatePage() {
                     },
                     { signal: requestLifecycle.signal },
                 );
-                if (!runtime.generationTaskMaterializedUrls(materialized)[0]) throw new Error(t("create.page.videoResultUnavailable"));
+                const videoRefs = runtime.generationTaskKnownResultRefs(materialized);
+                if (!videoRefs.resultUrls.length && !videoRefs.resultStorageKeys.length) throw new Error(t("create.page.videoResultUnavailable"));
             }
             updateOriginAssistant((item) => ({ ...item, status: "done" }));
         } catch (error) {
@@ -1320,7 +1323,22 @@ export default function CreatePage() {
                 // 这不是生成失败。交给恢复监听继续跟进原任务；默认引导重新生成会让用户再付一次费。
                 handedOverToRecovery = true;
                 console.warn("创作任务等待中断，转交恢复监听继续跟进原任务", error);
-                updateOriginAssistant((item) => ({ ...item, status: "pending", syncInterrupted: true, error: undefined, errorKind: undefined, createdAt: assistantMessage.createdAt }));
+                updateOriginAssistant((item) => {
+                    // 收尾检查或挂载中断时，已经写到消息上的成片不能被撤掉。
+                    if (item.resultStorageKeys?.length || item.resultUrls?.length) {
+                        return {
+                            ...item,
+                            status: "done",
+                            syncInterrupted: undefined,
+                            error: undefined,
+                            errorKind: undefined,
+                            syncError: undefined,
+                            content: item.mode === "video" ? t("create.status.videoGenerated") : item.content || t("create.status.imageGenerated"),
+                            generationStatus: "succeeded",
+                        };
+                    }
+                    return { ...item, status: "pending", syncInterrupted: true, error: undefined, errorKind: undefined, syncError: undefined, createdAt: assistantMessage.createdAt };
+                });
                 return;
             }
             const message = generationErrorMessage(error);

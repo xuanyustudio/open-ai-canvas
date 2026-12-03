@@ -77,6 +77,38 @@ async function cancelAndDrainActiveGenerationConsumers() {
     }
 }
 
+export function generationConsumersPaused() {
+    return pausedTransitions > 0;
+}
+
+/** 账号切换等会暂停并中止当前 consumer。等暂停结束再挂载，避免把中断写成果同步失败。 */
+export async function waitForGenerationConsumersResumed(signal?: AbortSignal) {
+    if (signal?.aborted) throw abortError();
+    while (pausedTransitions > 0) {
+        const pending = transitionTail;
+        await new Promise<void>((resolve, reject) => {
+            const onAbort = () => reject(abortError());
+            if (signal?.aborted) {
+                reject(abortError());
+                return;
+            }
+            signal?.addEventListener("abort", onAbort, { once: true });
+            pending.then(
+                () => {
+                    signal?.removeEventListener("abort", onAbort);
+                    if (signal?.aborted) reject(abortError());
+                    else resolve();
+                },
+                () => {
+                    signal?.removeEventListener("abort", onAbort);
+                    if (signal?.aborted) reject(abortError());
+                    else resolve();
+                },
+            );
+        });
+    }
+}
+
 export function withGenerationConsumersPaused<T>(operation: () => Promise<T>): Promise<T> {
     pausedTransitions += 1;
     const result = transitionTail.then(async () => {

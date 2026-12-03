@@ -54,6 +54,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         untitled: "Nouvelle création",
         materializeFailed: "Impossible d'enregistrer le résultat comme ressource",
         resultUnreadable: "La tâche est terminée, mais le résultat est illisible pour le moment",
+        resultSyncInterrupted: "Le résultat a été généré, mais la synchronisation a été interrompue. Récupérer le résultat ne relance pas la génération et ne facture pas une seconde fois.",
         noResult: "La tâche s'est terminée sans renvoyer de résultat",
     },
     status: {
@@ -62,6 +63,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         imagesPartiallyGenerated: "{{done}} images générées, {{failed}} en échec",
         stopped: "Arrêté",
         failed: "Échec de la génération",
+        resultPendingSync: "Résultat en attente de synchronisation",
     },
     inspiration: {
         useIdea: "Utiliser cette idée",

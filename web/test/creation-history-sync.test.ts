@@ -555,6 +555,8 @@ describe("创作历史离线队列与修订合并", () => {
             ...message("m"),
             resultUrls: ["blob:temporary"],
             resultStorageKeys: ["resource:r1"],
+            errorKind: "sync",
+            syncError: "The operation was aborted",
             attachments: [{ id: "a", name: "a", type: "image/png", storageKey: "resource:r1", url: "https://example.invalid/signed?signature=x", previewUrl: "blob:preview", dataUrl: "data:image/png;base64,AA==" }],
             settings: { ratio: "1:1", apiKey: "must-not-persist" } as never,
         } as CreationMessage);
@@ -562,6 +564,8 @@ describe("创作历史离线队列与修订合并", () => {
         expect(JSON.stringify(payload)).not.toContain("signature=");
         expect(JSON.stringify(payload)).not.toContain("apiKey");
         expect(payload.resultStorageKeys).toEqual(["resource:r1"]);
+        expect(payload.errorKind).toBe("sync");
+        expect(payload.syncError).toBe("The operation was aborted");
     });
 
     test("新同步缓存继续剔除有稳定 key 的临时 resultUrls", async () => {
