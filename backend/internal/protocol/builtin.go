@@ -235,6 +235,8 @@ func newAPIVideoTasksAdapter() Adapter {
 	info := metadata("newapi-video-tasks", "NewAPI Video Tasks", "NewAPI", CapabilityVideo, "POST /v1/video/generations", "GET /v1/video/tasks/{task_id}", "application/json")
 	info.Parameters = newAPIVideoTasksParams()
 	info.RequiresPublicMediaURLs = false
+	// create body 使用顶层 images 字符串数组（data URI），短剧多图编号与插件清单一致。
+	info.VideoReferences = &VideoReferenceContract{Layout: "images", Token: "参考图{n}"}
 	return videoAdapter(info, newAPIVideoTasksCreate)
 }
 

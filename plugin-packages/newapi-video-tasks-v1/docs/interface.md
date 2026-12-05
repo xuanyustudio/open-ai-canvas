@@ -84,9 +84,9 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "newapi-video-tasks-v1",
   "name": "NewAPI Video Tasks（/v1/video/tasks 查询）",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "author": "NewAPI / Canvas",
-  "description": "NewAPI Video Tasks（/v1/video/tasks 查询） 独立请求协议插件。",
+  "description": "NewAPI Video Tasks（/v1/video/tasks 查询） 独立请求协议插件；短剧参考图编号 layout=images / token=参考图{n}。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
   "permissions": [
     "generation.run",
@@ -416,6 +416,15 @@
             "error.code"
           ],
           "resultEphemeral": true
+        },
+        "videoReferences": {
+          "layout": "images",
+          "token": "参考图{n}",
+          "maxImagesByOperation": {
+            "text_to_video": 0,
+            "image_to_video": null,
+            "reference_to_video": null
+          }
         }
       }
     ]

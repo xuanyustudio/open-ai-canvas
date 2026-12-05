@@ -448,3 +448,46 @@ func noisyTestImage(width, height int) image.Image {
 	}
 	return img
 }
+
+func TestNewAPIVideoTasksDeclaresImagesNumbering(t *testing.T) {
+	adapter := officialPackageAdapter(t, "newapi-video-tasks-v1.yingce-plugin", "newapi-video-tasks")
+	meta := adapter.Metadata()
+	if meta.VideoReferences == nil {
+		t.Fatal("newapi-video-tasks must declare videoReferences")
+	}
+	if meta.VideoReferences.Layout != "images" || meta.VideoReferences.Token != "参考图{n}" {
+		t.Fatalf("videoReferences = %#v", meta.VideoReferences)
+	}
+	if err := meta.VideoReferences.CheckNumbering("newapi-video-tasks", "minimax-h3"); err != nil {
+		t.Fatalf("CheckNumbering: %v", err)
+	}
+
+	request := GenerationRequest{
+		Model: "minimax-h3", Prompt: "参考图1走进网吧", Duration: 6, AspectRatio: "9:16",
+		Images: []MediaReference{{ID: "scene", DataURL: testVideoTasksImageA, Role: "reference_image", Order: 1}},
+	}
+	if err := PrepareNewAPIVideoTasksMedia(context.Background(), &request); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	images, _ := body["images"].([]any)
+	if len(images) != 1 {
+		t.Fatalf("images = %#v", body["images"])
+	}
+	bound, err := meta.VideoReferences.Bind(request, &spec)
+	if err != nil || bound.Tokens["scene"] != "参考图1" {
+		t.Fatalf("images numbering failed: tokens=%v err=%v", bound.Tokens, err)
+	}
+
+	builtin, ok := Builtins().Get("newapi-video-tasks")
+	if !ok || builtin.Metadata().VideoReferences == nil {
+		t.Fatal("builtin must also declare videoReferences")
+	}
+	if err := builtin.Metadata().VideoReferences.CheckNumbering("newapi-video-tasks", "minimax-h3"); err != nil {
+		t.Fatalf("builtin CheckNumbering: %v", err)
+	}
+}
